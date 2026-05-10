@@ -21,6 +21,9 @@ def _wipe_internal_state_for_tests():
     global fixed_windows_console
     fixed_windows_console = False
 
+    global init_count
+    init_count = 0
+
     # no-op if it wasn't registered
     atexit.unregister(reset_all)
 
@@ -30,39 +33,44 @@ def reset_all():
         AnsiToWin32(orig_stdout).reset_all()
 
 
+init_count = 0
+
 def init(autoreset=False, convert=None, strip=None, wrap=True):
+    global init_count
+    global wrapped_stdout, wrapped_stderr
+    global orig_stdout, orig_stderr
 
     if not wrap and any([autoreset, convert, strip]):
         raise ValueError('wrap=False conflicts with any other arg=True')
 
-    global wrapped_stdout, wrapped_stderr
-    global orig_stdout, orig_stderr
+    init_count += 1
+    if init_count == 1:
+        orig_stdout = sys.stdout
+        orig_stderr = sys.stderr
 
-    orig_stdout = sys.stdout
-    orig_stderr = sys.stderr
+        if sys.stdout is not None:
+            sys.stdout = wrapped_stdout = wrap_stream(orig_stdout, convert, strip, autoreset, wrap)
+        else:
+            wrapped_stdout = None
 
-    if sys.stdout is None:
-        wrapped_stdout = None
-    else:
-        sys.stdout = wrapped_stdout = \
-            wrap_stream(orig_stdout, convert, strip, autoreset, wrap)
-    if sys.stderr is None:
-        wrapped_stderr = None
-    else:
-        sys.stderr = wrapped_stderr = \
-            wrap_stream(orig_stderr, convert, strip, autoreset, wrap)
+        if sys.stderr is not None:
+            sys.stderr = wrapped_stderr = wrap_stream(orig_stderr, convert, strip, autoreset, wrap)
+        else:
+            wrapped_stderr = None
 
-    global atexit_done
-    if not atexit_done:
-        atexit.register(reset_all)
-        atexit_done = True
-
+        global atexit_done
+        if not atexit_done:
+            atexit.register(reset_all)
+            atexit_done = True
 
 def deinit():
-    if orig_stdout is not None:
-        sys.stdout = orig_stdout
-    if orig_stderr is not None:
-        sys.stderr = orig_stderr
+    global init_count
+    init_count -= 1
+    if init_count == 0:
+        if orig_stdout is not None:
+            sys.stdout = orig_stdout
+        if orig_stderr is not None:
+            sys.stderr = orig_stderr
 
 
 def just_fix_windows_console():
